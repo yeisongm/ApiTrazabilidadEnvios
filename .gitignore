@@ -1,0 +1,17 @@
+# Configuración local y secretos
+appsettings.Development.json
+appsettings.*.local.json
+.env
+.env.*
+!.env.example
+
+# Respaldos y archivos locales de SQL Server
+*.bak
+*.mdf
+*.ldf
+*.ndf
+
+# Archivos de compilación
+bin/
+obj/
+.vs/

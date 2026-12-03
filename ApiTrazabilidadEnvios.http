@@ -1,0 +1,42 @@
+@ApiTrazabilidadEnvios_HostAddress = https://localhost:7085
+
+GET {{ApiTrazabilidadEnvios_HostAddress}}/api/weatherforecast/
+Accept: application/json
+
+###
+
+
+@id=4
+GET {{ApiTrazabilidadEnvios_HostAddress}}/api/weatherforecast/{{id}}
+
+###
+
+POST {{ApiTrazabilidadEnvios_HostAddress}}/api/weatherforecast
+Content-Type: application/json
+
+{
+  //WeatherForecast
+}
+
+###
+
+PUT {{ApiTrazabilidadEnvios_HostAddress}}/api/weatherforecast/{{id}}
+Content-Type: application/json
+
+{
+  //WeatherForecast
+}
+
+###
+
+DELETE {{ApiTrazabilidadEnvios_HostAddress}}/api/weatherforecast/{{id}}
+
+###
+
+GET {{ApiTrazabilidadEnvios_HostAddress}}/api/diagnostico/conexion
+
+###
+
+GET {{ApiTrazabilidadEnvios_HostAddress}}/api/clientes
+
+###
