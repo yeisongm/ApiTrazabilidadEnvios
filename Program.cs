@@ -25,6 +25,10 @@ builder.Services.AddScoped<IEnvioRepository, EnvioRepository>();
 
 builder.Services.AddScoped<IEnvioService, EnvioService>();
 
+builder.Services.AddScoped<IEventoEnvioRepository, EventoEnvioRepository>();
+
+builder.Services.AddScoped<IEventoEnvioService, EventoEnvioService>();
+
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddProblemDetails();
 

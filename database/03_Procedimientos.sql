@@ -172,6 +172,7 @@ GO
 USE TrazabilidadEnvios;
 GO
 
+-- Crear envio
 CREATE OR ALTER PROCEDURE dbo.usp_Envio_Crear
     @NumeroGuia VARCHAR(20),
     @PesoKg DECIMAL(10,2),
@@ -358,6 +359,189 @@ BEGIN
         -- 9. Devolver el ID del envío creado.
 
         SELECT @EnvioId AS Id;
+
+    END TRY
+    BEGIN CATCH
+
+        IF XACT_STATE() <> 0
+        BEGIN
+            ROLLBACK TRANSACTION;
+        END;
+
+        THROW;
+
+    END CATCH;
+END;
+GO
+
+-- ------------------------------------------------------------------------------------------------
+
+-- EVENTO
+USE TrazabilidadEnvios;
+GO
+
+-- Crear un evento
+CREATE OR ALTER PROCEDURE dbo.usp_EventoEnvio_Registrar
+    @EnvioId INT,
+    @UbicacionId INT,
+    @EstadoEnvioId INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @EnvioEncontrado INT;
+    DECLARE @OrdenActual INT;
+    DECLARE @OrdenNuevo INT;
+    DECLARE @OrdenFinal INT;
+
+    DECLARE @FechaHoraAnterior DATETIME2(7);
+    DECLARE @FechaHoraEvento DATETIME2(7);
+
+    DECLARE @EventoInsertado TABLE
+    (
+        Id INT NOT NULL
+    );
+
+    DECLARE @EventoEnvioId INT;
+
+    BEGIN TRY
+
+        BEGIN TRANSACTION;
+
+        -- 1. Verificar que el envío exista y esté activo.
+        -- Bloqueamos su registro para serializar los eventos
+        -- que intenten registrarse simultáneamente.
+
+        SELECT @EnvioEncontrado = Id
+        FROM dbo.Envio WITH (UPDLOCK, HOLDLOCK)
+        WHERE Id = @EnvioId
+          AND Estado = 1;
+
+        IF @EnvioEncontrado IS NULL
+        BEGIN
+            THROW 51101, 'El envío no existe o está inactivo.', 1;
+        END;
+
+        -- 2. Verificar que la ubicación exista y esté activa.
+
+        IF NOT EXISTS
+        (
+            SELECT 1
+            FROM dbo.Ubicacion WITH (HOLDLOCK)
+            WHERE Id = @UbicacionId
+              AND Estado = 1
+        )
+        BEGIN
+            THROW 51102, 'La ubicación no existe o está inactiva.', 1;
+        END;
+
+        -- 3. Verificar que el estado solicitado exista y esté activo.
+
+        SELECT @OrdenNuevo = Orden
+        FROM dbo.EstadoEnvio WITH (HOLDLOCK)
+        WHERE Id = @EstadoEnvioId
+          AND Estado = 1;
+
+        IF @OrdenNuevo IS NULL
+        BEGIN
+            THROW 51103, 'El estado de envío no existe o está inactivo.', 1;
+        END;
+
+        -- 4. Obtener el último evento activo del envío.
+
+        SELECT TOP (1)
+            @OrdenActual = EE.Orden,
+            @FechaHoraAnterior = EV.FechaHora
+        FROM dbo.EventoEnvio EV WITH (UPDLOCK, HOLDLOCK)
+        INNER JOIN dbo.EstadoEnvio EE
+            ON EE.Id = EV.EstadoEnvioId
+        WHERE EV.EnvioId = @EnvioId
+          AND EV.Estado = 1
+        ORDER BY EV.FechaHora DESC, EV.Id DESC;
+
+        IF @OrdenActual IS NULL
+        BEGIN
+            THROW 51104, 'El envío no tiene un evento activo que permita determinar su estado actual.', 1;
+        END;
+
+        -- 5. Obtener el orden del último estado activo del catálogo.
+        -- El estado con mayor orden se considera el estado final.
+
+        SELECT @OrdenFinal = MAX(Orden)
+        FROM dbo.EstadoEnvio WITH (HOLDLOCK)
+        WHERE Estado = 1;
+
+        IF @OrdenFinal IS NULL
+        BEGIN
+            THROW 51105, 'No existen estados de envío activos.', 1;
+        END;
+
+        -- 6. Impedir nuevos acontecimientos después
+        -- de alcanzar el estado final.
+
+        IF @OrdenActual >= @OrdenFinal
+        BEGIN
+            THROW 51106, 'El envío ya alcanzó su estado final y no admite nuevos eventos.', 1;
+        END;
+
+        -- 7. Impedir retroceder de estado.
+
+        IF @OrdenNuevo < @OrdenActual
+        BEGIN
+            THROW 51107, 'No se permite retroceder a un estado anterior.', 1;
+        END;
+
+        -- 8. Impedir saltarse estados intermedios.
+        -- Se permite repetir el estado actual o avanzar
+        -- exactamente un nivel.
+
+        IF @OrdenNuevo > (@OrdenActual + 1)
+        BEGIN
+            THROW 51108, 'No se permite omitir estados intermedios del envío.', 1;
+        END;
+
+        -- 9. Obtener la fecha y hora del nuevo acontecimiento.
+        -- Garantizar que sea posterior al evento anterior,
+        -- incluso si SYSDATETIME devuelve el mismo instante.
+
+        SET @FechaHoraEvento = SYSDATETIME();
+
+        IF @FechaHoraAnterior IS NOT NULL
+           AND @FechaHoraEvento <= @FechaHoraAnterior
+        BEGIN
+            SET @FechaHoraEvento = DATEADD(NANOSECOND, 100, @FechaHoraAnterior);
+        END;
+
+        -- 10. Insertar el nuevo evento.
+
+        INSERT INTO dbo.EventoEnvio
+        (
+            EnvioId,
+            UbicacionId,
+            EstadoEnvioId,
+            FechaHora
+        )
+        OUTPUT INSERTED.Id
+        INTO @EventoInsertado (Id)
+        VALUES
+        (
+            @EnvioId,
+            @UbicacionId,
+            @EstadoEnvioId,
+            @FechaHoraEvento
+        );
+
+        SELECT @EventoEnvioId = Id
+        FROM @EventoInsertado;
+
+        -- 11. Confirmar la transacción.
+
+        COMMIT TRANSACTION;
+
+        -- 12. Devolver el identificador del evento creado.
+
+        SELECT @EventoEnvioId AS Id;
 
     END TRY
     BEGIN CATCH

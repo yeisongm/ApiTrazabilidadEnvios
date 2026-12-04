@@ -19,6 +19,12 @@ namespace ApiTrazabilidadEnvios.Controllers
             _logger = logger;
         }
 
+        /// <summary>
+        /// Comprueba la conectividad con SQL Server y identifica la base de datos activa.
+        /// </summary>
+        /// <param name="cancellationToken">Un token que cancela la verificación de conexión.</param>
+        /// <returns>Un resultado de acción con el estado de la conexión y el nombre de la base de datos, o un estado HTTP 503 o 499 si la conexión
+        /// falla o es cancelada.</returns>
         [HttpGet("conexion")]
         public async Task<IActionResult> VerificarConexion(
             CancellationToken cancellationToken)
