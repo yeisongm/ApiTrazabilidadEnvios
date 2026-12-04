@@ -166,3 +166,209 @@ BEGIN
       AND Estado = 1;
 END;
 GO
+
+-- ------------------------------------------------------------------------------------------------
+-- ENVIO
+USE TrazabilidadEnvios;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.usp_Envio_Crear
+    @NumeroGuia VARCHAR(20),
+    @PesoKg DECIMAL(10,2),
+    @RemitenteId INT,
+    @DestinatarioId INT,
+    @DireccionDestinoId INT,
+    @UbicacionInicialId INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    DECLARE @EnvioId INT;
+    DECLARE @EstadoRecibidoId INT;
+
+    DECLARE @EnvioInsertado TABLE
+    (
+        Id INT NOT NULL
+    );
+
+    BEGIN TRY
+
+        BEGIN TRANSACTION;
+
+        -- 1. Validar los datos básicos.
+
+        IF NULLIF(LTRIM(RTRIM(@NumeroGuia)), '') IS NULL
+        BEGIN
+            THROW 51001,
+                'El número de guía es obligatorio.',
+                1;
+        END;
+
+        IF @PesoKg IS NULL OR @PesoKg <= 0
+        BEGIN
+            THROW 51002,
+                'El peso del envío debe ser mayor que cero.',
+                1;
+        END;
+
+        IF @RemitenteId IS NULL OR @DestinatarioId IS NULL
+        BEGIN
+            THROW 51003,
+                'Debe especificar el remitente y el destinatario.',
+                1;
+        END;
+
+        -- 2. Validar los clientes activos.
+        -- Se consultan en orden de ID para mantener un orden
+        -- consistente al adquirir los bloqueos.
+
+        DECLARE @PrimerClienteId INT =
+            CASE
+                WHEN @RemitenteId <= @DestinatarioId
+                    THEN @RemitenteId
+                ELSE @DestinatarioId
+            END;
+
+        DECLARE @SegundoClienteId INT =
+            CASE
+                WHEN @RemitenteId <= @DestinatarioId
+                    THEN @DestinatarioId
+                ELSE @RemitenteId
+            END;
+
+        IF NOT EXISTS
+        (
+            SELECT 1
+            FROM dbo.Cliente WITH (UPDLOCK, HOLDLOCK)
+            WHERE Id = @PrimerClienteId
+              AND Estado = 1
+        )
+        BEGIN
+            THROW 51004,
+                'El remitente o destinatario no existe o está inactivo.',
+                1;
+        END;
+
+        IF @SegundoClienteId <> @PrimerClienteId
+           AND NOT EXISTS
+           (
+               SELECT 1
+               FROM dbo.Cliente WITH (UPDLOCK, HOLDLOCK)
+               WHERE Id = @SegundoClienteId
+                 AND Estado = 1
+           )
+        BEGIN
+            THROW 51004,
+                'El remitente o destinatario no existe o está inactivo.',
+                1;
+        END;
+
+        -- 3. Validar que la dirección esté activa
+        -- y pertenezca al destinatario.
+
+        IF NOT EXISTS
+        (
+            SELECT 1
+            FROM dbo.Direccion WITH (UPDLOCK, HOLDLOCK)
+            WHERE Id = @DireccionDestinoId
+              AND ClienteId = @DestinatarioId
+              AND Estado = 1
+        )
+        BEGIN
+            THROW 51005,
+                'La dirección no existe, está inactiva o no pertenece al destinatario.',
+                1;
+        END;
+
+        -- 4. Validar que la ubicación inicial esté activa.
+
+        IF NOT EXISTS
+        (
+            SELECT 1
+            FROM dbo.Ubicacion WITH (UPDLOCK, HOLDLOCK)
+            WHERE Id = @UbicacionInicialId
+              AND Estado = 1
+        )
+        BEGIN
+            THROW 51006,
+                'La ubicación inicial no existe o está inactiva.',
+                1;
+        END;
+
+        -- 5. Obtener el ID del estado activo Recibido.
+
+        SELECT @EstadoRecibidoId = Id
+        FROM dbo.EstadoEnvio WITH (UPDLOCK, HOLDLOCK)
+        WHERE Nombre = N'Recibido'
+          AND Estado = 1;
+
+        IF @EstadoRecibidoId IS NULL
+        BEGIN
+            THROW 51007,
+                'No existe un estado activo llamado Recibido.',
+                1;
+        END;
+
+        -- 6. Insertar el envío y recuperar su ID.
+
+        INSERT INTO dbo.Envio
+        (
+            NumeroGuia,
+            PesoKg,
+            RemitenteId,
+            DestinatarioId,
+            DireccionDestinoId
+        )
+        OUTPUT INSERTED.Id
+        INTO @EnvioInsertado (Id)
+        VALUES
+        (
+            @NumeroGuia,
+            @PesoKg,
+            @RemitenteId,
+            @DestinatarioId,
+            @DireccionDestinoId
+        );
+
+        SELECT @EnvioId = Id
+        FROM @EnvioInsertado;
+
+        -- 7. Registrar el primer evento del envío.
+
+        INSERT INTO dbo.EventoEnvio
+        (
+            EnvioId,
+            UbicacionId,
+            EstadoEnvioId,
+            FechaHora
+        )
+        VALUES
+        (
+            @EnvioId,
+            @UbicacionInicialId,
+            @EstadoRecibidoId,
+            SYSDATETIME()
+        );
+
+        -- 8. Confirmar ambas operaciones.
+
+        COMMIT TRANSACTION;
+
+        -- 9. Devolver el ID del envío creado.
+
+        SELECT @EnvioId AS Id;
+
+    END TRY
+    BEGIN CATCH
+
+        IF XACT_STATE() <> 0
+        BEGIN
+            ROLLBACK TRANSACTION;
+        END;
+
+        THROW;
+
+    END CATCH;
+END;
+GO

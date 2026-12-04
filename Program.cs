@@ -12,10 +12,19 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddLogging();
 builder.Services.AddTransient<ILoggingService, LoggingService>();
 builder.Services.AddControllers();
+
 // Singleton porque nuestra fábrica solamente conserva la cadena de conexión, que no cambia durante la ejecución de la aplicación.
 builder.Services.AddSingleton<SqlConnectionFactory>();
+
 builder.Services.AddScoped<IClienteRepository, ClienteRepository>();
 builder.Services.AddScoped<IClienteService, ClienteService>();
+
+builder.Services.AddSingleton<INumeroGuiaGenerator, NumeroGuiaGenerator>();
+
+builder.Services.AddScoped<IEnvioRepository, EnvioRepository>();
+
+builder.Services.AddScoped<IEnvioService, EnvioService>();
+
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddProblemDetails();
 
