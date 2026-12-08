@@ -21,3 +21,8 @@ GET {{ApiTrazabilidadEnvios_HostAddress}}/api/envios/{{id}}
 GET {{ApiTrazabilidadEnvios_HostAddress}}/api/envios/{{id}}/eventos
 
 ###
+
+@clienteId=12
+GET {{ApiTrazabilidadEnvios_HostAddress}}/api/clientes/{{clienteId}}/direcciones
+
+###
